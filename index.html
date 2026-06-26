@@ -6,6 +6,7 @@
 <title>CX Leadership Workshop — H2 2026 Planning</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   :root {
     --bg: #f7f6f3;
@@ -265,6 +266,15 @@
       <span id="progress-pct">0%</span>
     </div>
     <div class="progress-bar"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+    <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px">
+      <span id="save-indicator" style="font-size:10px;color:var(--teal-text);opacity:0;transition:opacity 0.4s;font-weight:500;min-height:14px"></span>
+      <button onclick="exportToExcel()" style="width:100%;font-size:11px;padding:6px 8px;border-radius:6px;border:0.5px solid var(--border-strong);background:var(--accent);color:#fff;cursor:pointer;font-family:var(--font);font-weight:500">&#11015; Export to Excel</button>
+      <label style="width:100%;font-size:11px;padding:6px 8px;border-radius:6px;border:0.5px solid var(--border-strong);background:var(--surface);color:var(--text-secondary);cursor:pointer;font-family:var(--font);text-align:center;display:block;box-sizing:border-box">
+        &#11014; Import from Excel
+        <input type="file" accept=".xlsx" onchange="importFromExcel(event)" style="display:none">
+      </label>
+      <button onclick="confirmReset()" style="width:100%;font-size:11px;padding:5px 8px;border-radius:6px;border:0.5px solid var(--border-strong);background:var(--surface);color:var(--text-muted);cursor:pointer;font-family:var(--font)">Reset data</button>
+    </div>
   </div>
 </nav>
 
@@ -936,7 +946,7 @@ function renderMetrics() {
   }).join('');
 }
 
-function saveMetricTarget(id, val) { metricTargets[id] = val; showToast('Target saved'); }
+function saveMetricTarget(id, val) { metricTargets[id] = val; saveData(); showToast('Target saved'); }
 
 function openMetricModal(id) {
   var modal = document.getElementById('metric-modal-backdrop');
@@ -988,9 +998,10 @@ function saveMetricModal() {
   }
   closeMetricModal();
   renderMetrics();
+  saveData();
 }
 function deleteMetric(id) { pendingDeleteId = id; renderMetrics(); }
-function confirmDelete(id) { METRICS = METRICS.filter(function(m) { return m.id !== id; }); pendingDeleteId = null; renderMetrics(); showToast('Metric deleted'); }
+function confirmDelete(id) { METRICS = METRICS.filter(function(m) { return m.id !== id; }); pendingDeleteId = null; renderMetrics(); saveData(); showToast('Metric deleted'); }
 function cancelDelete() { pendingDeleteId = null; renderMetrics(); }
 
 // ── Roadmap ───────────────────────────────────────────────────────────────────
@@ -1103,6 +1114,7 @@ function saveRmItem() {
   closeRmModal();
   renderRoadmap();
   renderOwners();
+  saveData();
 }
 function pendingRmDel(id) { pendingRoadmapDeleteId = id; renderRoadmap(); }
 function cancelRmDelete() { pendingRoadmapDeleteId = null; renderRoadmap(); }
@@ -1111,6 +1123,7 @@ function confirmRmDelete(id) {
   pendingRoadmapDeleteId = null;
   renderRoadmap();
   renderOwners();
+  saveData();
   showToast('Item deleted');
 }
 
@@ -1288,10 +1301,11 @@ function saveActionItem() {
   }
   closeActionModal();
   renderActions();
+  saveData();
 }
 function updateActionStatus(id, status) {
   var idx = actionItems.findIndex(function(x) { return x.id === id; });
-  if (idx > -1) { actionItems[idx].status = status; renderActions(); }
+  if (idx > -1) { actionItems[idx].status = status; renderActions(); saveData(); }
 }
 function deleteActionItem(id) { pendingActionDeleteId = id; renderActions(); }
 function cancelActionDelete() { pendingActionDeleteId = null; renderActions(); }
@@ -1299,6 +1313,7 @@ function confirmActionDelete(id) {
   actionItems = actionItems.filter(function(x) { return x.id !== id; });
   pendingActionDeleteId = null;
   renderActions();
+  saveData();
   showToast('Action item deleted');
 }
 
@@ -1348,16 +1363,318 @@ function switchInnerTab(section, tab) {
 }
 
 // ── Notes ─────────────────────────────────────────────────────────────────────
-function saveNotes() { showToast('Notes saved'); completedSections.add('notes'); updateProgress(); }
+function saveNotes() { saveData(); showToast('Notes saved'); completedSections.add('notes'); updateProgress(); }
+
+function confirmReset() {
+  var existing = document.getElementById('reset-confirm-bar');
+  if (existing) { existing.remove(); return; }
+  var bar = document.createElement('div');
+  bar.id = 'reset-confirm-bar';
+  bar.style.cssText = 'position:fixed;bottom:0;left:0;right:0;background:#1e1e1e;color:#fff;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;z-index:9999;font-size:13px;font-family:sans-serif';
+  bar.innerHTML = '<span>Reset all workshop data? This cannot be undone.</span><div style="display:flex;gap:8px"><button onclick="doReset()" style="background:#e34948;border:none;border-radius:6px;color:#fff;padding:6px 16px;cursor:pointer;font-size:12px;font-weight:500">Yes, reset everything</button><button onclick="cancelReset()" style="background:#555;border:none;border-radius:6px;color:#fff;padding:6px 16px;cursor:pointer;font-size:12px">Cancel</button></div>';
+  document.body.appendChild(bar);
+}
+
+function cancelReset() { var b=document.getElementById('reset-confirm-bar'); if(b) b.remove(); }
+async function doReset() {
+  await clearData();
+  var bar = document.getElementById('reset-confirm-bar');
+  if (bar) bar.remove();
+  showToast('Data cleared - reloading...');
+  setTimeout(function() { window.location.reload(); }, 1200);
+}
+
+
+// ── Excel Export / Import ─────────────────────────────────────────────────────
+
+function exportToExcel() {
+  if (typeof XLSX === 'undefined') { showToast('Excel library loading, try again in a moment'); return; }
+
+  var wb = XLSX.utils.book_new();
+
+  // ── Sheet 1: Roadmap Items ────────────────────────────────────────────────
+  var rmHeaders = ['ID','Workstream','Phase','Phase Name','Text','Pillar','People','Due Date','Comments'];
+  var phaseNames = ['Month 1 - Standardize','Month 2 - Instrument','Month 3 - Predict','Month 4 - Automate','Month 5 - Optimize','Month 6 - Scale'];
+  var wsNames = {lifecycle:'Lifecycle Excellence',intel:'Intelligence & AI',ops:'Operations Excellence',people:'People Excellence'};
+  var rmRows = roadmapItems.map(function(it) {
+    return [it.id, wsNames[it.ws]||it.ws, it.phase+1, phaseNames[it.phase]||'', it.text, it.pillar, it.people||'', it.due||'', it.comments||''];
+  });
+  var rmSheet = XLSX.utils.aoa_to_sheet([rmHeaders].concat(rmRows));
+  rmSheet['!cols'] = [4,20,6,22,30,14,20,12,30].map(function(w){return{wch:w};});
+  XLSX.utils.book_append_sheet(wb, rmSheet, 'Roadmap Items');
+
+  // ── Sheet 2: Action Items ─────────────────────────────────────────────────
+  var aiHeaders = ['ID','Item Details','Owner','Expected Closure','Status','Comments'];
+  var aiRows = actionItems.map(function(a) {
+    return [a.id, a.detail, a.owner||'', a.due||'', a.status, a.comments||''];
+  });
+  var aiSheet = XLSX.utils.aoa_to_sheet([aiHeaders].concat(aiRows));
+  aiSheet['!cols'] = [4,40,16,14,12,30].map(function(w){return{wch:w};});
+  XLSX.utils.book_append_sheet(wb, aiSheet, 'Action Items');
+
+  // ── Sheet 3: Metrics & Targets ────────────────────────────────────────────
+  var mHeaders = ['ID','Pillar','Metric Name','Exec Question','Formula','Type','L2 Benchmark','L3 Benchmark','L4 Benchmark','H2 Target'];
+  var mRows = METRICS.map(function(m) {
+    return [m.id, m.pillar, m.name, m.question, m.formula, m.type, m.l2, m.l3, m.l4, metricTargets[m.id]||''];
+  });
+  var mSheet = XLSX.utils.aoa_to_sheet([mHeaders].concat(mRows));
+  mSheet['!cols'] = [4,14,24,30,36,8,12,12,12,12].map(function(w){return{wch:w};});
+  XLSX.utils.book_append_sheet(wb, mSheet, 'Metrics & Targets');
+
+  // ── Sheet 4: Workstream DRIs ──────────────────────────────────────────────
+  var driHeaders = ['Pillar','DRI'];
+  var driRows = ['Onboarding','Adoption','Success','Retention','Advocacy','Support','Intelligence','Technology','Escalation','People'].map(function(p) {
+    return [p, getPillarDRI(p)];
+  });
+  var driSheet = XLSX.utils.aoa_to_sheet([driHeaders].concat(driRows));
+  driSheet['!cols'] = [{wch:18},{wch:28}];
+  XLSX.utils.book_append_sheet(wb, driSheet, 'DRI Assignments');
+
+  // ── Sheet 5: Workshop Notes ───────────────────────────────────────────────
+  var notes = [
+    ['Section','Notes'],
+    ['Day 1', document.getElementById('notes-day1') ? document.getElementById('notes-day1').value : ''],
+    ['Day 2', document.getElementById('notes-day2') ? document.getElementById('notes-day2').value : ''],
+    ['Day 3', document.getElementById('notes-day3') ? document.getElementById('notes-day3').value : ''],
+    ['Parking Lot', document.getElementById('notes-parking') ? document.getElementById('notes-parking').value : ''],
+  ];
+  var notesSheet = XLSX.utils.aoa_to_sheet(notes);
+  notesSheet['!cols'] = [{wch:14},{wch:80}];
+  XLSX.utils.book_append_sheet(wb, notesSheet, 'Workshop Notes');
+
+  // ── Download ──────────────────────────────────────────────────────────────
+  var today = new Date().toISOString().slice(0,10);
+  XLSX.writeFile(wb, 'CX_Workshop_H2_2026_' + today + '.xlsx');
+  showToast('Exported to Excel');
+  showSaveIndicator('Exported');
+}
+
+function importFromExcel(event) {
+  if (typeof XLSX === 'undefined') { showToast('Excel library not ready, try again'); return; }
+  var file = event.target.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      var wb = XLSX.read(e.target.result, {type:'array'});
+
+      // ── Roadmap Items ──────────────────────────────────────────────────
+      var wsMap = {'Lifecycle Excellence':'lifecycle','Intelligence & AI':'intel','Operations Excellence':'ops','People Excellence':'people'};
+      var phaseMap = {};
+      ['Month 1 - Standardize','Month 2 - Instrument','Month 3 - Predict','Month 4 - Automate','Month 5 - Optimize','Month 6 - Scale'].forEach(function(n,i){phaseMap[n]=i;});
+
+      if (wb.SheetNames.indexOf('Roadmap Items') > -1) {
+        var rows = XLSX.utils.sheet_to_json(wb.Sheets['Roadmap Items'], {defval:''});
+        if (rows.length) {
+          roadmapItems = rows.map(function(r) {
+            return {
+              id:      parseInt(r['ID']) || roadmapItemIdCounter++,
+              ws:      wsMap[r['Workstream']] || r['Workstream'] || 'lifecycle',
+              phase:   (phaseMap[r['Phase Name']] !== undefined) ? phaseMap[r['Phase Name']] : Math.max(0, (parseInt(r['Phase'])||1)-1),
+              text:    String(r['Text']||''),
+              pillar:  String(r['Pillar']||'Onboarding'),
+              people:  String(r['People']||''),
+              due:     String(r['Due Date']||''),
+              comments:String(r['Comments']||''),
+            };
+          }).filter(function(r){return r.text;});
+          roadmapItemIdCounter = Math.max.apply(null, roadmapItems.map(function(r){return r.id+1;}));
+        }
+      }
+
+      // ── Action Items ───────────────────────────────────────────────────
+      if (wb.SheetNames.indexOf('Action Items') > -1) {
+        var arows = XLSX.utils.sheet_to_json(wb.Sheets['Action Items'], {defval:''});
+        if (arows.length) {
+          actionItems = arows.map(function(r) {
+            return {
+              id:       parseInt(r['ID']) || actionIdCounter++,
+              detail:   String(r['Item Details']||''),
+              owner:    String(r['Owner']||''),
+              due:      String(r['Expected Closure']||''),
+              status:   String(r['Status']||'open'),
+              comments: String(r['Comments']||''),
+            };
+          }).filter(function(r){return r.detail;});
+          actionIdCounter = Math.max.apply(null, actionItems.map(function(r){return r.id+1;}));
+        }
+      }
+
+      // ── Metrics & Targets ──────────────────────────────────────────────
+      if (wb.SheetNames.indexOf('Metrics & Targets') > -1) {
+        var mrows = XLSX.utils.sheet_to_json(wb.Sheets['Metrics & Targets'], {defval:''});
+        if (mrows.length) {
+          METRICS = mrows.map(function(r) {
+            return {
+              id:       parseInt(r['ID']) || metricIdCounter++,
+              pillar:   String(r['Pillar']||''),
+              name:     String(r['Metric Name']||''),
+              question: String(r['Exec Question']||''),
+              formula:  String(r['Formula']||''),
+              type:     String(r['Type']||'Leading'),
+              l2:       String(r['L2 Benchmark']||''),
+              l3:       String(r['L3 Benchmark']||''),
+              l4:       String(r['L4 Benchmark']||''),
+            };
+          }).filter(function(r){return r.name;});
+          mrows.forEach(function(r) {
+            var id = parseInt(r['ID']);
+            if (id && r['H2 Target']) metricTargets[id] = String(r['H2 Target']);
+          });
+          metricIdCounter = Math.max.apply(null, METRICS.map(function(r){return r.id+1;}));
+        }
+      }
+
+      // ── DRI Assignments ────────────────────────────────────────────────
+      if (wb.SheetNames.indexOf('DRI Assignments') > -1) {
+        var drows = XLSX.utils.sheet_to_json(wb.Sheets['DRI Assignments'], {defval:''});
+        drows.forEach(function(r) {
+          if (r['Pillar'] && r['DRI']) pillarDRIOverrides[r['Pillar']] = String(r['DRI']);
+        });
+      }
+
+      // ── Workshop Notes ────────────────────────────────────────────────
+      if (wb.SheetNames.indexOf('Workshop Notes') > -1) {
+        var nrows = XLSX.utils.sheet_to_json(wb.Sheets['Workshop Notes'], {defval:''});
+        nrows.forEach(function(r) {
+          var sec = r['Section'], val = String(r['Notes']||'');
+          if (sec === 'Day 1'       && document.getElementById('notes-day1'))    document.getElementById('notes-day1').value    = val;
+          if (sec === 'Day 2'       && document.getElementById('notes-day2'))    document.getElementById('notes-day2').value    = val;
+          if (sec === 'Day 3'       && document.getElementById('notes-day3'))    document.getElementById('notes-day3').value    = val;
+          if (sec === 'Parking Lot' && document.getElementById('notes-parking')) document.getElementById('notes-parking').value = val;
+        });
+      }
+
+      // Re-render everything
+      renderPillars();
+      renderMetrics();
+      renderRoadmap();
+      renderOwners();
+      renderActions();
+      showToast('Imported from Excel successfully');
+      showSaveIndicator('Imported');
+      // Reset file input
+      event.target.value = '';
+    } catch(err) {
+      showToast('Import failed: ' + err.message);
+      console.error('Import error:', err);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// ── Persistent Storage ────────────────────────────────────────────────────────
+// Uses window.storage API (artifact persistent storage).
+// Falls back to localStorage if window.storage is unavailable.
+
+var STORAGE_KEY = 'cx_workshop_h2_2026';
+
+async function saveData() {
+  var data = {
+    roadmapItems:    roadmapItems,
+    METRICS:         METRICS,
+    metricIdCounter: metricIdCounter,
+    roadmapItemIdCounter: roadmapItemIdCounter,
+    actionItems:     actionItems,
+    actionIdCounter: actionIdCounter,
+    metricTargets:   metricTargets,
+    wsComments:      wsComments,
+    pillarDRIOverrides: pillarDRIOverrides,
+    notes: {
+      day1:    document.getElementById('notes-day1') ? document.getElementById('notes-day1').value : '',
+      day2:    document.getElementById('notes-day2') ? document.getElementById('notes-day2').value : '',
+      day3:    document.getElementById('notes-day3') ? document.getElementById('notes-day3').value : '',
+      parking: document.getElementById('notes-parking') ? document.getElementById('notes-parking').value : '',
+    },
+    savedAt: new Date().toISOString(),
+  };
+  var json = JSON.stringify(data);
+  try {
+    if (window.storage) {
+      await window.storage.set(STORAGE_KEY, json);
+    } else {
+      localStorage.setItem(STORAGE_KEY, json);
+    }
+    showSaveIndicator('Saved');
+  } catch(e) {
+    showSaveIndicator('Save failed');
+    console.error('Storage save error:', e);
+  }
+}
+
+async function loadData() {
+  try {
+    var json = null;
+    if (window.storage) {
+      var result = await window.storage.get(STORAGE_KEY);
+      if (result) json = result.value;
+    } else {
+      json = localStorage.getItem(STORAGE_KEY);
+    }
+    if (!json) return false;
+    var data = JSON.parse(json);
+    if (data.roadmapItems)         roadmapItems         = data.roadmapItems;
+    if (data.METRICS)              METRICS              = data.METRICS;
+    if (data.metricIdCounter)      metricIdCounter      = data.metricIdCounter;
+    if (data.roadmapItemIdCounter) roadmapItemIdCounter = data.roadmapItemIdCounter;
+    if (data.actionItems)          actionItems          = data.actionItems;
+    if (data.actionIdCounter)      actionIdCounter      = data.actionIdCounter;
+    if (data.metricTargets)        metricTargets        = data.metricTargets;
+    if (data.wsComments)           wsComments           = data.wsComments;
+    if (data.pillarDRIOverrides)   pillarDRIOverrides   = data.pillarDRIOverrides;
+    if (data.notes) {
+      setTimeout(function() {
+        if (document.getElementById('notes-day1'))    document.getElementById('notes-day1').value    = data.notes.day1 || '';
+        if (document.getElementById('notes-day2'))    document.getElementById('notes-day2').value    = data.notes.day2 || '';
+        if (document.getElementById('notes-day3'))    document.getElementById('notes-day3').value    = data.notes.day3 || '';
+        if (document.getElementById('notes-parking')) document.getElementById('notes-parking').value = data.notes.parking || '';
+      }, 100);
+    }
+    return data.savedAt || true;
+  } catch(e) {
+    console.error('Storage load error:', e);
+    return false;
+  }
+}
+
+async function clearData() {
+  try {
+    if (window.storage) {
+      await window.storage.delete(STORAGE_KEY);
+    } else {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+  } catch(e) { console.error('Storage clear error:', e); }
+}
+
+function showSaveIndicator(msg) {
+  var el = document.getElementById('save-indicator');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.opacity = '1';
+  setTimeout(function() { el.style.opacity = '0'; }, 2500);
+}
+
+// Auto-save every 30 seconds
+setInterval(saveData, 30000);
 
 // ── Init ──────────────────────────────────────────────────────────────────────
-renderPillars();
-renderMetrics();
-renderRoadmap();
-renderOwners();
-setTimeout(renderMaturityChart, 100);
-completedSections.add('maturity');
-updateProgress();
+async function init() {
+  var savedAt = await loadData();
+  renderPillars();
+  renderMetrics();
+  renderRoadmap();
+  renderOwners();
+  setTimeout(renderMaturityChart, 100);
+  completedSections.add('maturity');
+  updateProgress();
+  if (savedAt) {
+    var d = new Date(savedAt);
+    var fmt = d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}) + ' ' + d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    showToast('Data restored from ' + fmt);
+  }
+}
+init();
 
 document.getElementById('metric-modal-backdrop').addEventListener('click', function(e) {
   if (e.target === this) closeMetricModal();
